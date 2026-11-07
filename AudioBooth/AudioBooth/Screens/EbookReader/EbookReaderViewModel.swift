@@ -36,7 +36,8 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   private var lastProgressUpdate: Date?
   private let audiobookshelf = Audiobookshelf.shared
   private var temporaryFileURL: URL?
-  private var positions: [Locator] = []
+  private var publicationIndex = PublicationIndex()
+  private var positions: [Locator] { publicationIndex.positions }
 
   var pendingReadAlongDecorations: [Decoration]?
   var lastReadAlongDecorationAt: Date?
@@ -57,6 +58,8 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   private var catchUpCheck: Task<Void, Never>?
   private var cancellables = Set<AnyCancellable>()
   private var autoScrollTask: Task<Void, Never>?
+  private var restoreLocationTask: Task<Void, Never>?
+  private var locationBeforeResize: Locator?
   private var isAutoScrollPaused: Bool = false
   weak var currentScrollView: UIScrollView?
 
@@ -65,6 +68,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   init(source: Source) {
     self.source = source
     super.init()
+    cover = EbookCoverViewModel(preferences: preferences)
     observeChanges()
   }
 
@@ -107,6 +111,20 @@ final class EbookReaderViewModel: EbookReaderView.Model {
     if isVisible, readAlong == nil {
       supportsReadAlong = isReadAlongSupported
       refreshCatchUpOffer()
+    }
+  }
+
+  override func onReaderSizeChanged() {
+    guard let navigator, !preferences.scroll else { return }
+    guard let locator = locationBeforeResize ?? navigator.currentLocation else { return }
+    locationBeforeResize = locator
+
+    restoreLocationTask?.cancel()
+    restoreLocationTask = Task {
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      locationBeforeResize = nil
+      await navigator.go(to: locator, options: NavigatorGoOptions(animated: false))
     }
   }
 
@@ -292,7 +310,10 @@ final class EbookReaderViewModel: EbookReaderView.Model {
       self.publication = publication
       self.supportsSettings = publication.conforms(to: .epub)
       self.supportsSearch = publication.isSearchable
-      self.positions = (try? await publication.positions().get()) ?? []
+      self.publicationIndex = PublicationIndex(
+        publication: publication,
+        positions: (try? await publication.positions().get()) ?? []
+      )
 
       let initialLocation: Locator?
       if let bookID {
@@ -321,6 +342,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
 
       if navigator is EPUBNavigatorViewController {
         backgroundColor = themeBackgroundColor
+        textColor = themeTextColor
       }
 
       if publication.conforms(to: .epub), publication.metadata.layout != .fixed,
@@ -329,7 +351,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
         chapterProgress = ChapterProgressViewModel(
           navigator: epubNavigator,
           publication: publication,
-          positions: positions,
+          publicationIndex: publicationIndex,
           preferences: preferences
         )
       }
@@ -344,11 +366,14 @@ final class EbookReaderViewModel: EbookReaderView.Model {
       await setupChapters()
       (chapterProgress as? ChapterProgressViewModel)?.chapters = chapters
 
+      await (cover as? EbookCoverViewModel)?.load(publication)
+
       isLoading = false
       updateAutoScroll()
     } catch {
       AppLogger.viewModel.error("Failed to load ebook: \(error)")
       self.error = "Failed to load ebook. Please try again."
+      cover = nil
       isLoading = false
     }
   }
@@ -362,7 +387,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
         publication: publication,
         initialLocation: initialLocation,
         config: EPUBNavigatorViewController.Configuration(
-          preferences: preferences.toEPUBPreferences(colorScheme: systemColorScheme),
+          preferences: epubPreferences(for: publication),
           editingActions: editingActions,
           contentInset: [
             .compact: (top: 40, bottom: 0),
@@ -437,7 +462,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   private func updateProgressHeaderInset() {
     let isVisible = chapterProgress != nil && preferences.showProgressHeader
     let bottomPadding = preferences.scroll ? 0 : ChapterProgressView.pagedBottomPadding
-    let top = isVisible ? ChapterProgressView.height + bottomPadding : 0
+    let top = isVisible ? ChapterProgressView.topPadding + ChapterProgressView.height + bottomPadding : 0
     guard let readerViewController, readerViewController.additionalSafeAreaInsets.top != top else { return }
     readerViewController.additionalSafeAreaInsets.top = top
   }
@@ -445,6 +470,12 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   private var themeBackgroundColor: SwiftUI.Color {
     guard let epubNavigator = navigator as? EPUBNavigatorViewController else { return .clear }
     return SwiftUI.Color(uiColor: epubNavigator.settings.effectiveBackgroundColor.uiColor)
+  }
+
+  private var themeTextColor: SwiftUI.Color? {
+    guard let epubNavigator = navigator as? EPUBNavigatorViewController else { return nil }
+    let settings = epubNavigator.settings
+    return SwiftUI.Color(uiColor: (settings.textColor ?? settings.theme.contentColor).uiColor)
   }
 
   private func setupChapters() async {
@@ -474,27 +505,27 @@ final class EbookReaderViewModel: EbookReaderView.Model {
         title: link.title ?? "Untitled",
         link: link,
         level: level,
-        pageNumber: pageNumber(forChapterID: id)
+        pageNumber: pageNumber(forChapterID: id),
+        resourceIndex: publicationIndex.readingOrderIndex(of: link.url())
       )
       return [chapter] + flattenTOC(link.children, level: level + 1)
     }
   }
 
   private func pageNumber(forChapterID id: String) -> Int? {
-    guard !positions.isEmpty, !id.contains("#") else { return nil }
-    return positions.first(where: { $0.href.string == id })?.locations.position
+    guard !id.contains("#") else { return nil }
+    return publicationIndex.firstPosition(in: id)
   }
 
   private func updateCurrentChapterIndex() {
-    guard let chapters, let navigator, let publication else { return }
-    guard let current = navigator.currentLocation?.href else { return }
-
-    let readingOrder = publication.readingOrder
-    guard let currentResourceIndex = readingOrder.firstIndexWithHREF(current) else { return }
+    guard let chapters, let navigator else { return }
+    guard let current = navigator.currentLocation?.href,
+      let currentResourceIndex = publicationIndex.readingOrderIndex(of: current)
+    else { return }
 
     let index =
       chapters.chapters.lastIndex(where: { chapter in
-        guard let chapterResourceIndex = readingOrder.firstIndexWithHREF(chapter.link.url()) else { return false }
+        guard let chapterResourceIndex = chapter.resourceIndex else { return false }
         return chapterResourceIndex <= currentResourceIndex
       }) ?? 0
     chapters.currentIndex = index
@@ -643,9 +674,17 @@ final class EbookReaderViewModel: EbookReaderView.Model {
       return
     }
 
-    let epubPrefs = preferences.toEPUBPreferences(colorScheme: systemColorScheme)
-    epubNavigator.submitPreferences(epubPrefs)
+    epubNavigator.submitPreferences(epubPreferences(for: publication))
     backgroundColor = themeBackgroundColor
+    textColor = themeTextColor
+  }
+
+  private func epubPreferences(for publication: Publication?) -> EPUBPreferences {
+    var prefs = preferences.toEPUBPreferences(colorScheme: systemColorScheme)
+    if publication?.metadata.layout != .fixed {
+      prefs.spread = .never
+    }
+    return prefs
   }
 
   private var systemColorScheme: ColorScheme {

@@ -206,9 +206,31 @@ final class CollectionDetailPageModel: CollectionDetailPage.Model {
   }
 
   override func onPlayAll() {
-    let notCompleted = books.filter { MediaProgress.progress(for: $0.id) < 1.0 }
-    let source = notCompleted.isEmpty ? books : notCompleted
-    let items = source.map { book in
+    start(.play)
+  }
+
+  override func onAddAllToQueueTapped() {
+    start(.addToQueue)
+  }
+
+  override func onQueueChoiceSelected(_ choice: QueueChoice, scope: QueueChoice.Scope) {
+    switch scope {
+    case .unfinished: perform(choice.action, with: books.filter { MediaProgress.progress(for: $0.id) < 1.0 })
+    case .all: perform(choice.action, with: books)
+    }
+  }
+
+  private func start(_ action: QueueChoice.Action) {
+    let unfinishedCount = books.count { MediaProgress.progress(for: $0.id) < 1.0 }
+    if unfinishedCount == 0 || unfinishedCount == books.count {
+      perform(action, with: books)
+    } else {
+      queueChoice = QueueChoice(action: action, unfinishedCount: unfinishedCount, totalCount: books.count)
+    }
+  }
+
+  private func perform(_ action: QueueChoice.Action, with books: [BookCard.Model]) {
+    let items = books.map { book in
       QueueItem(
         bookID: book.id,
         title: book.title,
@@ -217,7 +239,15 @@ final class CollectionDetailPageModel: CollectionDetailPage.Model {
         podcastID: book.podcastID
       )
     }
-    playerManager.playAll(items)
+
+    switch action {
+    case .play:
+      playerManager.playAll(items)
+    case .addToQueue:
+      for item in items {
+        playerManager.addToQueue(item)
+      }
+    }
   }
 
   override func onPlayItem(_ item: BookCard.Model) {

@@ -3,6 +3,7 @@ import SwiftUI
 struct EbookReaderPreferencesView: View {
   @Environment(\.appTheme) var theme
   @ObservedObject var preferences: EbookReaderPreferences
+  var hasHinge = false
   var onEditZones: (() -> Void)?
   @Environment(\.dismiss) private var dismiss
 
@@ -35,6 +36,12 @@ struct EbookReaderPreferencesView: View {
               Spacer()
               Text(preferences.fontWeight.formatted(.percent.precision(.fractionLength(0))))
                 .foregroundStyle(.secondary)
+            }
+          }
+
+          Picker("Text Alignment", selection: $preferences.textAlign) {
+            ForEach(EbookReaderPreferences.TextAlign.allCases) { align in
+              Text(align.rawValue).tag(align)
             }
           }
 
@@ -91,6 +98,10 @@ struct EbookReaderPreferencesView: View {
               Text(margins.rawValue).tag(margins)
             }
           }
+
+          if hasHinge {
+            Toggle("Show Cover When Closed", isOn: $preferences.showCoverWhenClosed)
+          }
         }
         .listRowBackground(theme.colors.background.card)
 
@@ -112,6 +123,11 @@ struct EbookReaderPreferencesView: View {
             ForEach(EbookReaderPreferences.Theme.allCases) { theme in
               Text(theme.rawValue).tag(theme)
             }
+          }
+
+          if preferences.theme == .custom {
+            ColorPicker("Background Color", selection: $preferences.customBackgroundColor, supportsOpacity: false)
+            ColorPicker("Text Color", selection: $preferences.customTextColor, supportsOpacity: false)
           }
         }
         .listRowBackground(theme.colors.background.card)

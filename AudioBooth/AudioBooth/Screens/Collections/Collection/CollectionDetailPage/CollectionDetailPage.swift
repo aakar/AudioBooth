@@ -103,6 +103,12 @@ struct CollectionDetailPage: View {
             Label("Download All", systemImage: "arrow.down.circle")
           }
 
+          if !model.books.isEmpty {
+            Button(action: model.onAddAllToQueueTapped) {
+              Label("Queue All", systemImage: "text.badge.plus")
+            }
+          }
+
           if model.canEdit {
             Divider()
 
@@ -136,6 +142,7 @@ struct CollectionDetailPage: View {
           }
           Button("Cancel", role: .cancel) {}
         }
+        .queueChoiceDialog($model.queueChoice, onSelect: model.onQueueChoiceSelected)
         .tint(.primary)
       }
     }
@@ -364,6 +371,7 @@ extension CollectionDetailPage {
     var isPinned: Bool
     var autoDownload: AutoDownloadMode
     var removeCompleted: Bool
+    var queueChoice: QueueChoice?
 
     func onAppear() {}
     func refresh() async {}
@@ -374,6 +382,8 @@ extension CollectionDetailPage {
     func onTogglePin() {}
     func onPlayItem(_ item: BookCard.Model) {}
     func onPlayAll() {}
+    func onAddAllToQueueTapped() {}
+    func onQueueChoiceSelected(_ choice: QueueChoice, scope: QueueChoice.Scope) {}
     func onAutoDownloadChanged(_ mode: AutoDownloadMode) {}
     func onRemoveCompletedChanged(_ value: Bool) {}
     func onDownloadAllTapped() {}

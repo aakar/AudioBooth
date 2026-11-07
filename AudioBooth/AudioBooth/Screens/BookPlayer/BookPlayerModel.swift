@@ -277,7 +277,7 @@ final class BookPlayerModel: BookPlayer.Model {
       return
     }
 
-    if mediaProgress.isFinished || mediaProgress.remaining <= 1 {
+    if mediaProgress.remaining <= 1 {
       return
     }
 
@@ -329,7 +329,7 @@ final class BookPlayerModel: BookPlayer.Model {
     lastSyncedTime = mediaProgress.currentTime
     player.resume()
 
-    if audioSession.outputVolume == 0 {
+    if userPreferences.pauseAtZeroVolume, audioSession.outputVolume == 0 {
       raiseVolumeOrPause()
     }
 
@@ -818,6 +818,7 @@ extension BookPlayerModel {
       else { return }
       withAnimation(.easeIn(duration: 0.5)) {
         self.backgroundColor = Color(palette.background)
+        self.secondaryBackgroundColor = Color(palette.secondary)
         self.progressTint = palette.accent.map(Color.init)
       }
     }
@@ -917,6 +918,10 @@ extension BookPlayerModel {
 
     do {
       if let existingItem = try LocalBook.fetch(bookID: id) {
+        if existingItem.isDownloaded, existingItem.tracks.contains(where: { $0.localPath == nil }) {
+          AppLogger.player.warning("Downloaded files are missing, removing download")
+          downloadManager.deleteDownload(for: id)
+        }
         self.item = existingItem
         AppLogger.player.debug(
           "Found existing progress: \(self.mediaProgress.currentTime)s"
@@ -1346,18 +1351,9 @@ extension BookPlayerModel {
   }
 
   private func handleVolumeChange(from old: Float, to new: Float) {
-    if new == 0 && old > 0 {
-      AppLogger.player.info("Volume dropped to 0 - pausing playback")
-      interruption = isPlaying ? (Date(), false) : nil
-      player?.pause()
-    } else if new > 0 && old == 0, let interruption {
-      if Date().timeIntervalSince(interruption.beganAt) < 60 * 5, sessionManager.current != nil {
-        AppLogger.player.info("Volume restored from 0 - resuming playback")
-        applySmartRewind(reason: .onInterruption)
-        player?.resume()
-      }
-      self.interruption = nil
-    }
+    guard userPreferences.pauseAtZeroVolume, new == 0, old > 0 else { return }
+    AppLogger.player.info("Volume dropped to 0 - pausing playback")
+    onPauseTapped()
   }
 }
 
