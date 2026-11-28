@@ -24,16 +24,10 @@ final class EbookReaderViewModel: EbookReaderView.Model {
     case .temporary: return nil
     }
   }
-  var hasAudiobook: Bool {
-    switch source {
-    case .local(_, let bookID): return (try? LocalBook.fetch(bookID: bookID))?.mediaType.contains(.audiobook) == true
-    case .book(let book): return book.mediaType.contains(.audiobook)
-    case .temporary: return false
-    }
-  }
   private(set) var publication: Publication?
   private(set) var navigator: (any Navigator)?
   private var lastProgressUpdate: Date?
+  private var hasUnsyncedProgress = false
   private let audiobookshelf = Audiobookshelf.shared
   private var temporaryFileURL: URL?
   private var publicationIndex = PublicationIndex()
@@ -68,6 +62,12 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   init(source: Source) {
     self.source = source
     super.init()
+    hasAudiobook =
+      switch source {
+      case .local(_, let bookID): (try? LocalBook.fetch(bookID: bookID))?.mediaType.contains(.audiobook) == true
+      case .book(let book): book.mediaType.contains(.audiobook)
+      case .temporary: false
+      }
     cover = EbookCoverViewModel(preferences: preferences)
     observeChanges()
   }
@@ -85,8 +85,21 @@ final class EbookReaderViewModel: EbookReaderView.Model {
         guard let self else { return }
         self.applyPreferences(self.preferences)
         self.updateProgressHeaderInset()
+        self.updateMiniPlayerInset()
         self.updateAutoScroll()
         self.syncReadAlongPreferences()
+      }
+      .store(in: &cancellables)
+
+    PlayerManager.shared.$current
+      .map { $0 != nil }
+      .removeDuplicates()
+      .sink { [weak self] hasPlayer in
+        guard let self else { return }
+        updateMiniPlayerInset(hasPlayer: hasPlayer)
+        if !hasPlayer {
+          isPlayerPresented = false
+        }
       }
       .store(in: &cancellables)
 
@@ -139,17 +152,23 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   }
 
   override func onAppear() {
+    PlayerManager.shared.isReaderOpen = true
     Task {
       await loadEbook()
     }
   }
 
   override func onDisappear() {
+    if hasUnsyncedProgress {
+      lastProgressUpdate = nil
+      syncProgressToServer(progress)
+    }
     catchUpCheck?.cancel()
     mediaOverlayRetargetTask?.cancel()
     stopFollowingMediaOverlay()
     stopAutoScroll()
     NarrationProgressSync.openReaderBookID = nil
+    PlayerManager.shared.isReaderOpen = false
     cleanupTemporaryFile()
   }
 
@@ -172,8 +191,27 @@ final class EbookReaderViewModel: EbookReaderView.Model {
   }
 
   override func onNowPlayingTapped() {
-    guard let player = PlayerManager.shared.current else { return }
-    playerSheet = EbookPlayerSheetModel(player: player, isPresented: true)
+    let playerManager = PlayerManager.shared
+
+    if hasAudiobook, !playerManager.isPlaying, playerManager.current?.id != bookID {
+      switch source {
+      case .local:
+        if let bookID, let localBook = try? LocalBook.fetch(bookID: bookID) {
+          playerManager.setCurrent(localBook)
+        }
+      case .book(let book):
+        playerManager.setCurrent(book)
+      case .temporary:
+        break
+      }
+    }
+
+    guard playerManager.current != nil else { return }
+    isPlayerPresented = true
+  }
+
+  override func onMiniPlayerTapped() {
+    isPlayerPresented = true
   }
 
   override func onCatchUpDismissed(_ scope: PositionSyncOffer.Dismissal) {
@@ -325,7 +363,8 @@ final class EbookReaderViewModel: EbookReaderView.Model {
           initialLocation = locator
           AppLogger.viewModel.info("Restored from ebookLocation")
         } else {
-          let progress = MediaProgress.progress(for: bookID)
+          let ebookProgress = mediaProgress?.ebookProgress.flatMap { $0 > 0 ? $0 : nil }
+          let progress = ebookProgress ?? MediaProgress.progress(for: bookID)
           initialLocation = await publication.locate(progression: progress)
           AppLogger.viewModel.info("Restored from ebookProgress: \(progress)")
         }
@@ -356,6 +395,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
         )
       }
       updateProgressHeaderInset()
+      updateMiniPlayerInset()
 
       updateProgress()
       updateCurrentChapterIndex()
@@ -465,6 +505,14 @@ final class EbookReaderViewModel: EbookReaderView.Model {
     let top = isVisible ? ChapterProgressView.topPadding + ChapterProgressView.height + bottomPadding : 0
     guard let readerViewController, readerViewController.additionalSafeAreaInsets.top != top else { return }
     readerViewController.additionalSafeAreaInsets.top = top
+  }
+
+  private func updateMiniPlayerInset(hasPlayer: Bool = PlayerManager.shared.current != nil) {
+    guard #available(iOS 26.0, *) else { return }
+    let isVisible = hasPlayer && preferences.showMiniPlayer
+    let bottom = isVisible ? EbookReaderView.miniPlayerHeight : 0
+    guard let readerViewController, readerViewController.additionalSafeAreaInsets.bottom != bottom else { return }
+    readerViewController.additionalSafeAreaInsets.bottom = bottom
   }
 
   private var themeBackgroundColor: SwiftUI.Color {
@@ -628,8 +676,8 @@ final class EbookReaderViewModel: EbookReaderView.Model {
     stopAutoScroll()
     updateCurrentScrollView(in: vc.view)
     autoScrollTask = Task { [weak self] in
-      guard let self else { return }
       while !Task.isCancelled {
+        guard let self else { return }
         let speed = preferences.autoScrollSpeed
         let targetDelta = CGFloat(speed * 20) * 0.016
         let delta = max(targetDelta, 0.25)
@@ -637,7 +685,7 @@ final class EbookReaderViewModel: EbookReaderView.Model {
         try? await Task.sleep(for: .milliseconds(max(sleepMs, 16)))
         if Task.isCancelled { break }
         if let scrollView = currentScrollView {
-          let maxOffset = scrollView.contentSize.height - scrollView.frame.size.height
+          let maxOffset = scrollView.contentSize.height - scrollView.frame.size.height + scrollView.contentInset.bottom
           guard scrollView.contentOffset.y < maxOffset else { continue }
           scrollView.contentOffset.y = min(
             scrollView.contentOffset.y + delta,
@@ -746,10 +794,12 @@ final class EbookReaderViewModel: EbookReaderView.Model {
     if let lastUpdate = lastProgressUpdate,
       now.timeIntervalSince(lastUpdate) < minimumSecondsBetweenProgressSyncs
     {
+      hasUnsyncedProgress = true
       return
     }
 
     lastProgressUpdate = now
+    hasUnsyncedProgress = false
 
     Task {
       do {
@@ -793,7 +843,17 @@ extension EbookReaderViewModel {
   }
 
   private func downloadTemporaryFile(from url: URL) async throws -> URL {
-    let (tempURL, _) = try await URLSession.shared.download(from: url)
+    var request = URLRequest(url: url)
+    for (key, value) in audiobookshelf.authentication.server?.customHeaders ?? [:] {
+      request.setValue(value, forHTTPHeaderField: key)
+    }
+
+    let (tempURL, response) = try await URLSession.shared.download(for: request)
+
+    if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
+      try? FileManager.default.removeItem(at: tempURL)
+      throw EbookError.downloadFailed
+    }
 
     let tempDirectory = FileManager.default.temporaryDirectory
     let fileName = url.lastPathComponent
@@ -841,12 +901,24 @@ extension EbookReaderViewModel: EPUBNavigatorDelegate, PDFNavigatorDelegate {
   }
 
   func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
-    guard chapterProgress != nil, let viewController = navigator as? UIViewController else { return nil }
+    guard let viewController = navigator as? UIViewController else { return nil }
+
+    let isMiniPlayerVisible = viewController.additionalSafeAreaInsets.bottom > 0
+    guard chapterProgress != nil || isMiniPlayerVisible else { return nil }
 
     let windowInsets = viewController.view.window?.safeAreaInsets ?? .zero
-    let headerHeight = viewController.additionalSafeAreaInsets.top
-    let top = headerHeight > 0 ? windowInsets.top + headerHeight : max(windowInsets.top, 40)
-    return UIEdgeInsets(top: top, left: 0, bottom: windowInsets.bottom, right: 0)
+    var insets: UIEdgeInsets
+    if chapterProgress != nil {
+      let headerHeight = viewController.additionalSafeAreaInsets.top
+      let top = headerHeight > 0 ? windowInsets.top + headerHeight : max(windowInsets.top, 40)
+      insets = UIEdgeInsets(top: top, left: 0, bottom: windowInsets.bottom, right: 0)
+    } else {
+      insets = UIDevice.current.userInterfaceIdiom == .phone ? windowInsets : .zero
+    }
+    if isMiniPlayerVisible {
+      insets.bottom = EbookReaderView.miniPlayerInset(safeAreaBottom: windowInsets.bottom)
+    }
+    return insets
   }
 }
 

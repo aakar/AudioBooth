@@ -4,12 +4,6 @@ import Foundation
 import Models
 
 final class ContinueListeningBookCardModel: BookCard.Model {
-  enum Item {
-    case local(LocalBook)
-    case remote(Book)
-    case localEpisode(LocalEpisode)
-  }
-
   private var progressObservation: Task<Void, Never>?
   private var downloadStateCancellable: AnyCancellable?
 
@@ -41,6 +35,7 @@ final class ContinueListeningBookCardModel: BookCard.Model {
       timeRemaining: book.duration
     )
 
+    summary = book.descriptionPlain ?? book.description?.htmlStripped
     observeMediaProgress()
     setupDownloadProgressObserver()
   }
@@ -67,6 +62,7 @@ final class ContinueListeningBookCardModel: BookCard.Model {
       timeRemaining: localBook.duration
     )
 
+    summary = localBook.bookDescription?.htmlStripped
     observeMediaProgress()
     setupDownloadProgressObserver()
   }

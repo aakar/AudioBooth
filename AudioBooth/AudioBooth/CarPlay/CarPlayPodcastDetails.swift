@@ -1,13 +1,11 @@
 import API
 @preconcurrency import CarPlay
 import Foundation
-import Nuke
 
 final class CarPlayPodcastDetails {
   private let interfaceController: CPInterfaceController
   private weak var nowPlaying: CarPlayNowPlaying?
   private let podcast: Podcast
-  private var loadingCancellable: Task<Void, Never>?
 
   let template: CPListTemplate
 
@@ -63,7 +61,7 @@ final class CarPlayPodcastDetails {
 
     if let coverURL = podcast.coverURL() {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -77,7 +75,7 @@ final class CarPlayPodcastDetails {
   }
 
   private func onEpisodeSelected(_ episode: PodcastEpisode, completion: @escaping () -> Void) {
-    loadingCancellable = Task {
+    Task {
       PlayerManager.shared.setCurrent(
         episode: episode,
         podcastID: podcast.id,
@@ -90,9 +88,8 @@ final class CarPlayPodcastDetails {
       try? await Task.sleep(for: .milliseconds(500))
 
       PlayerManager.shared.play()
-      nowPlaying?.showNowPlaying()
+      if PlayerManager.shared.current != nil { nowPlaying?.showNowPlaying() }
       completion()
-      loadingCancellable = nil
     }
   }
 
@@ -109,17 +106,12 @@ final class CarPlayPodcastDetails {
       _ = PlayerManager.shared.current?.isLoading
     } onChange: {
       RunLoop.main.perform {
-        if PlayerManager.shared.current?.isLoading == false {
+        if PlayerManager.shared.current?.isLoading != true {
           continuation.resume()
         } else {
           self.observePlayerLoading(continuation: continuation)
         }
       }
     }
-  }
-
-  private func loadImage(from url: URL) async -> UIImage? {
-    let request = ImageRequest(url: url)
-    return try? await ImagePipeline.shared.image(for: request)
   }
 }

@@ -4,7 +4,6 @@ import Combine
 import Foundation
 import Logging
 import Models
-import Nuke
 
 final class CarPlayHome: CarPlayPageProtocol {
   private let interfaceController: CPInterfaceController
@@ -111,11 +110,6 @@ final class CarPlayHome: CarPlayPageProtocol {
     return sections
   }
 
-  private func loadImage(from url: URL) async -> UIImage? {
-    let request = ImageRequest(url: url)
-    return try? await ImagePipeline.shared.image(for: request)
-  }
-
   private func onEpisodeSelected(_ podcast: Podcast, completion: @escaping () -> Void) {
     guard let recentEpisode = podcast.recentEpisode else {
       completion()
@@ -139,7 +133,7 @@ final class CarPlayHome: CarPlayPageProtocol {
         try? await Task.sleep(for: .milliseconds(500))
 
         PlayerManager.shared.play()
-        nowPlaying?.showNowPlaying()
+        if PlayerManager.shared.current != nil { nowPlaying?.showNowPlaying() }
       } catch {
         AppLogger.player.error("Failed to play episode from CarPlay: \(error)")
       }
@@ -159,7 +153,7 @@ final class CarPlayHome: CarPlayPageProtocol {
       podcast: podcast
     )
     selectedPodcast = details
-    interfaceController.pushTemplate(details.template, animated: true, completion: nil)
+    interfaceController.pushTemplate(details.template, animated: true, completion: { _, _ in })
   }
 
   private func onBookSelected(_ book: Book, completion: @escaping () -> Void) {
@@ -170,7 +164,7 @@ final class CarPlayHome: CarPlayPageProtocol {
       try? await Task.sleep(for: .milliseconds(500))
 
       PlayerManager.shared.play()
-      nowPlaying?.showNowPlaying()
+      if PlayerManager.shared.current != nil { nowPlaying?.showNowPlaying() }
       completion()
       loadingCancellable = nil
 
@@ -196,7 +190,7 @@ final class CarPlayHome: CarPlayPageProtocol {
       }
 
       RunLoop.main.perform {
-        if PlayerManager.shared.current?.isLoading == false {
+        if PlayerManager.shared.current?.isLoading != true {
           continuation.resume()
         } else {
           self.observePlayerLoading(continuation: continuation)
@@ -208,7 +202,7 @@ final class CarPlayHome: CarPlayPageProtocol {
   private func showSectionList(title: String, items: [CPListItem]) {
     let template = CPListTemplate(title: title, sections: [CPListSection(items: items)])
     selectedSectionTemplate = template
-    interfaceController.pushTemplate(template, animated: true, completion: nil)
+    interfaceController.pushTemplate(template, animated: true, completion: { _, _ in })
   }
 
   private func showLibrary(filterType: CarPlayLibrary.FilterType) {
@@ -219,7 +213,7 @@ final class CarPlayHome: CarPlayPageProtocol {
       filterType: filterType
     )
     selected = library
-    interfaceController.pushTemplate(library.template, animated: true, completion: nil)
+    interfaceController.pushTemplate(library.template, animated: true, completion: { _, _ in })
   }
 }
 
@@ -385,7 +379,7 @@ extension CarPlayHome {
       for (index, url) in urls.enumerated() {
         group.addTask {
           guard let url else { return (index, nil) }
-          return (index, await self.loadImage(from: url))
+          return (index, await CarPlayCover.load(from: url))
         }
       }
       var results = [UIImage?](repeating: nil, count: urls.count)
@@ -404,7 +398,7 @@ extension CarPlayHome {
 
     if let coverURL = podcast.coverURL() {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -428,7 +422,7 @@ extension CarPlayHome {
 
     if let coverURL = podcast.coverURL() {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -451,7 +445,7 @@ extension CarPlayHome {
 
     if let coverURL = book.coverURL() {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -473,7 +467,7 @@ extension CarPlayHome {
 
     if let firstBook = series.books.first, let coverURL = firstBook.coverURL() {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -496,7 +490,7 @@ extension CarPlayHome {
 
     if let imageURL = author.imageURL {
       Task {
-        if let image = await loadImage(from: imageURL) {
+        if let image = await CarPlayCover.load(from: imageURL) {
           item.setImage(image)
         }
       }

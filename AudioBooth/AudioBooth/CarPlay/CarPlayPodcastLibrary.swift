@@ -1,7 +1,6 @@
 import API
 @preconcurrency import CarPlay
 import Foundation
-import Nuke
 
 final class CarPlayPodcastLibrary: CarPlayPageProtocol {
   private let interfaceController: CPInterfaceController
@@ -58,7 +57,7 @@ final class CarPlayPodcastLibrary: CarPlayPageProtocol {
 
     if let coverURL = podcast.coverURL() {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -80,11 +79,6 @@ final class CarPlayPodcastLibrary: CarPlayPageProtocol {
       podcast: podcast
     )
     selectedPodcast = details
-    interfaceController.pushTemplate(details.template, animated: true, completion: nil)
-  }
-
-  private func loadImage(from url: URL) async -> UIImage? {
-    let request = ImageRequest(url: url)
-    return try? await ImagePipeline.shared.image(for: request)
+    interfaceController.pushTemplate(details.template, animated: true, completion: { _, _ in })
   }
 }

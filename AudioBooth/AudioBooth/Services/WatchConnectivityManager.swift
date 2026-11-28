@@ -554,28 +554,11 @@ extension WatchConnectivityManager: WCSessionDelegate {
             podcastID: message["podcastID"] as? String,
             currentTime: message["currentTime"] as? Double
           )
-        } else {
-          PlayerManager.shared.current?.onPlayTapped()
         }
-      case "pause":
-        PlayerManager.shared.current?.onPauseTapped()
-      case "skipForward":
-        PlayerManager.shared.current?.onSkipForwardTapped(seconds: UserPreferences.shared.skipForwardInterval)
-      case "skipBackward":
-        PlayerManager.shared.current?.onSkipBackwardTapped(seconds: UserPreferences.shared.skipBackwardInterval)
       case "changePlaybackRate":
         if let rate = message["rate"] as? Float {
           PlayerManager.shared.current?.speed.onValueChanged(Double(rate))
         }
-      case "refreshContinueListening":
-        refreshContinueListening()
-      case "syncDownloadedBooks":
-        if let bookIDs = message["bookIDs"] as? [String] {
-          updateWatchDownloadStatus(downloaded: bookIDs, queued: watchQueuedBookIDs)
-          refreshProgress()
-        }
-      case "requestContext":
-        refreshProgress()
       case "reportProgress":
         if let bookID = message["bookID"] as? String,
           let sessionID = message["sessionID"] as? String,
@@ -621,6 +604,22 @@ extension WatchConnectivityManager: WCSessionDelegate {
       Task { @MainActor in
         updateWatchDownloadStatus(downloaded: bookIDs, queued: queuedBookIDs)
         refreshProgress()
+      }
+
+    case "addBookmark":
+      guard let bookID = userInfo["bookID"] as? String,
+        let title = userInfo["title"] as? String,
+        let time = userInfo["time"] as? Int
+      else { return }
+
+      Task {
+        guard (try? Bookmark.fetch(bookID: bookID, time: time)) == nil else { return }
+
+        do {
+          _ = try await BookmarkSyncQueue.shared.create(bookID: bookID, title: title, time: time)
+        } catch {
+          AppLogger.watchConnectivity.error("Failed to save watch bookmark: \(error)")
+        }
       }
 
     default:
@@ -674,9 +673,79 @@ extension WatchConnectivityManager: WCSessionDelegate {
           replyHandler(["error": "Failed to sync local sessions"])
         }
 
+      case "sleepTimer":
+        handleSleepTimer(message, replyHandler: replyHandler)
+
+      case "fetchBookmarks":
+        guard let bookID = message["bookID"] as? String else {
+          replyHandler(["error": "Missing bookID"])
+          return
+        }
+        handleFetchBookmarks(bookID: bookID, replyHandler: replyHandler)
+
+      case "refreshContinueListening":
+        refreshContinueListening()
+        replyHandler([:])
+
       default:
         replyHandler(["error": "Unknown command: \(command)"])
       }
+    }
+  }
+
+  private func handleSleepTimer(
+    _ message: [String: Any],
+    replyHandler: @escaping ([String: Any]) -> Void
+  ) {
+    guard let timer = PlayerManager.shared.current?.timer as? TimerPickerSheetViewModel, !timer.current.isAlarm else {
+      replyHandler(["error": "Sleep timer unavailable"])
+      return
+    }
+
+    switch message["action"] as? String {
+    case "preset":
+      if let minutes = message["value"] as? Int {
+        timer.completedAlert = nil
+        timer.onQuickTimerSelected(minutes)
+      }
+    case "chapter":
+      if let count = message["value"] as? Int {
+        timer.completedAlert = nil
+        timer.onChaptersChanged(count)
+        timer.onStartTimerTapped()
+      }
+    case "cancel":
+      timer.onOffSelected()
+    default:
+      break
+    }
+
+    var reply: [String: Any] = [
+      "chapterEstimates": (1...max(1, timer.maxRemainingChapters)).compactMap {
+        timer.calculateChapterDuration(for: $0)
+      }
+    ]
+    switch timer.current {
+    case .preset(let remaining), .custom(let remaining):
+      reply["remaining"] = remaining
+    case .chapters(let count):
+      reply["remaining"] = timer.calculateChapterDuration(for: count)
+    case .atTime, .duration, .none:
+      break
+    }
+    replyHandler(reply)
+  }
+
+  private func handleFetchBookmarks(
+    bookID: String,
+    replyHandler: @escaping ([String: Any]) -> Void
+  ) {
+    do {
+      let bookmarks = try Bookmark.fetch(bookID: bookID)
+      replyHandler(["bookmarks": bookmarks.map { ["time": $0.time, "title": $0.title] as [String: Any] }])
+    } catch {
+      AppLogger.watchConnectivity.error("Failed to fetch bookmarks for watch: \(error)")
+      replyHandler(["error": error.localizedDescription])
     }
   }
 

@@ -2,7 +2,6 @@ import API
 @preconcurrency import CarPlay
 import Foundation
 import Models
-import Nuke
 
 final class CarPlayCollectionDetails {
   private let interfaceController: CPInterfaceController
@@ -11,7 +10,6 @@ final class CarPlayCollectionDetails {
   private let mode: CollectionMode
   private var items: [QueueItem] = []
   private var loadingTask: Task<Void, Never>?
-  private var loadTask: Task<Void, Never>?
 
   let template: CPListTemplate
 
@@ -30,7 +28,7 @@ final class CarPlayCollectionDetails {
     template = CPListTemplate(title: name, sections: [])
     template.emptyViewTitleVariants = [String(localized: "Loading...")]
 
-    loadTask = Task { await load() }
+    Task { await load() }
   }
 
   private func load() async {
@@ -83,7 +81,7 @@ final class CarPlayCollectionDetails {
 
     if let coverURL = queueItem.coverURL {
       Task {
-        if let image = await loadImage(from: coverURL) {
+        if let image = await CarPlayCover.load(from: coverURL) {
           item.setImage(image)
         }
       }
@@ -135,18 +133,13 @@ final class CarPlayCollectionDetails {
       _ = PlayerManager.shared.current?.isLoading
     } onChange: {
       RunLoop.main.perform {
-        if PlayerManager.shared.current?.isLoading == false {
+        if PlayerManager.shared.current?.isLoading != true {
           continuation.resume()
         } else {
           self.observePlayerLoading(continuation: continuation)
         }
       }
     }
-  }
-
-  private func loadImage(from url: URL) async -> UIImage? {
-    let request = ImageRequest(url: url)
-    return try? await ImagePipeline.shared.image(for: request)
   }
 }
 

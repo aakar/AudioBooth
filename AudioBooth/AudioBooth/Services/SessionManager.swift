@@ -133,6 +133,10 @@ extension SessionManager {
       timeout: item == nil ? 30 : 10
     )
 
+    guard PlayerManager.shared.current?.id == (episodeID ?? itemID) else {
+      throw CancellationError()
+    }
+
     guard let session = Session(from: audiobookshelfSession) else {
       throw SessionError.failedToCreateSession
     }
@@ -157,6 +161,7 @@ extension SessionManager {
 
       let localPodcast: LocalPodcast
       if let existing = try? LocalPodcast.fetch(podcastID: podcast.id) {
+        existing.libraryID = podcast.libraryID
         existing.title = podcast.title
         existing.author = podcast.author
         existing.coverURL = podcast.coverURL()
@@ -227,8 +232,10 @@ extension SessionManager {
     Task {
       do {
         let progressID = episodeID.map { "\(itemID)/\($0)" } ?? itemID
-        let apiProgress = try await audiobookshelf.progress.fetch(bookID: progressID)
-        guard let mediaProgress = try MediaProgress.fetch(bookID: episodeID ?? itemID) else { return }
+        guard
+          let apiProgress = try await audiobookshelf.progress.fetch(bookID: progressID),
+          let mediaProgress = try MediaProgress.fetch(bookID: episodeID ?? itemID)
+        else { return }
         mediaProgress.update(from: apiProgress)
         try mediaProgress.save()
       } catch {
@@ -270,16 +277,8 @@ extension SessionManager {
 
     if session.isRemote {
       if session.pendingListeningTime > 0 {
-        let timeListening = session.pendingListeningTime
         do {
-          try await audiobookshelf.sessions.sync(
-            session.id,
-            timeListened: timeListening,
-            currentTime: session.currentTime
-          )
-          session.timeListening += timeListening
-          session.pendingListeningTime -= timeListening
-          try session.save()
+          try await uploadRemoteProgress(session)
           AppLogger.session.debug("Synced final progress before closing remote session")
         } catch {
           AppLogger.session.error(
@@ -337,11 +336,7 @@ extension SessionManager {
       current = nil
 
       do {
-        let sessionSync = SessionSync(session)
-        try await audiobookshelf.sessions.syncLocalSession(sessionSync)
-        session.timeListening += session.pendingListeningTime
-        session.pendingListeningTime = 0
-        try session.save()
+        try await uploadLocalSession(session)
         AppLogger.session.info(
           "Successfully closed and synced local session: \(session.id)"
         )
@@ -382,17 +377,28 @@ extension SessionManager {
     }
   }
 
-  private func syncRemoteSession(_ session: PlaybackSession) async throws {
+  private func uploadRemoteProgress(_ session: PlaybackSession) async throws {
     let timeListening = session.pendingListeningTime
+    try await audiobookshelf.sessions.sync(
+      session.id,
+      timeListened: timeListening,
+      currentTime: session.currentTime
+    )
+    session.timeListening += timeListening
+    session.pendingListeningTime -= timeListening
+    try session.save()
+  }
+
+  private func uploadLocalSession(_ session: PlaybackSession) async throws {
+    try await audiobookshelf.sessions.syncLocalSession(SessionSync(session))
+    session.timeListening += session.pendingListeningTime
+    session.pendingListeningTime = 0
+    try session.save()
+  }
+
+  private func syncRemoteSession(_ session: PlaybackSession) async throws {
     do {
-      try await audiobookshelf.sessions.sync(
-        session.id,
-        timeListened: timeListening,
-        currentTime: session.currentTime
-      )
-      session.timeListening += timeListening
-      session.pendingListeningTime -= timeListening
-      try session.save()
+      try await uploadRemoteProgress(session)
       scheduleSessionClose()
       AppLogger.session.info("Successfully synced remote session: \(session.id)")
     } catch {
@@ -403,10 +409,7 @@ extension SessionManager {
 
   private func syncLocalSession(_ session: PlaybackSession) async {
     do {
-      try await audiobookshelf.sessions.syncLocalSession(SessionSync(session))
-      session.timeListening += session.pendingListeningTime
-      session.pendingListeningTime = 0
-      try session.save()
+      try await uploadLocalSession(session)
       AppLogger.session.info("Successfully synced local session: \(session.id)")
     } catch {
       lastSyncAt = Date().advanced(by: min(session.pendingListeningTime * 2, 600))
@@ -465,10 +468,7 @@ extension SessionManager {
       var syncedCount = 0
       for session in unsyncedSessions {
         do {
-          try await audiobookshelf.sessions.syncLocalSession(SessionSync(session))
-          session.timeListening += session.pendingListeningTime
-          session.pendingListeningTime = 0
-          try session.save()
+          try await uploadLocalSession(session)
           syncedCount += 1
         } catch {
           if let networkError = error as? NetworkError,
