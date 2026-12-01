@@ -3,7 +3,7 @@ import Foundation
 
 struct PlayAudiobookIntent: AudioPlaybackIntent {
   static let title: LocalizedStringResource = "Play audiobook"
-  static let description = IntentDescription("Plays a specific audiobook downloaded on Apple Watch.")
+  static let description = IntentDescription("Plays a specific downloaded audiobook.")
   static let openAppWhenRun = false
 
   @Parameter(title: "Audiobook", optionsProvider: AudiobookEntityOptionsProvider())
