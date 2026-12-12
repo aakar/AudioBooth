@@ -587,6 +587,9 @@ extension SessionManager {
       UserDefaults.standard.set(0, forKey: retryCountKey)
       scheduleSessionClose()
       task.setTaskCompleted(success: false)
+    } else if audiobookshelf.authentication.server?.needsTokenRefresh == true {
+      AppLogger.session.info("Access token needs refresh, skipping session close to avoid refreshing in background")
+      task.setTaskCompleted(success: false)
     } else {
       AppLogger.session.info("Playback is not active, attempting to close session")
       Task {
@@ -701,6 +704,8 @@ extension SessionSync {
       timeListening: session.timeListening + session.pendingListeningTime,
       startedAt: Int(session.startedAt.timeIntervalSince1970 * 1000),
       updatedAt: Int(session.updatedAt.timeIntervalSince1970 * 1000),
+      displayTitle: session.displayTitle,
+      displayAuthor: session.displayAuthor,
       deviceInfo: SessionSync.DeviceInfo(
         deviceID: SessionService.deviceID,
         clientName: "AudioBooth iOS",

@@ -104,6 +104,9 @@ final class UserPreferences: ObservableObject {
   @AppStorage("showFullBookDuration")
   var showFullBookDuration: Bool = false
 
+  @AppStorage("showCastButton")
+  var showCastButton: Bool = false
+
   @AppStorage("showBookProgressBar")
   var showBookProgressBar: Bool = false
 
