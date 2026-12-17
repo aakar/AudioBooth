@@ -218,8 +218,9 @@ final class BookPlayerModel: BookPlayer.Model {
       return
     }
 
-    if mediaProgress.remaining <= 1 {
-      return
+    if mediaProgress.duration > 0, mediaProgress.remaining <= 1 {
+      guard !hasRecordedCompletion else { return }
+      seekToTime(0)
     }
 
     isLoading = true
@@ -436,8 +437,11 @@ final class BookPlayerModel: BookPlayer.Model {
       transcript = TranscriptViewModel(
         cues: cues,
         mediaProgress: mediaProgress,
+        trackOffsets: { [weak self] in
+          self?.item?.orderedTracks.map(\.startOffset) ?? []
+        },
         playbackRate: { [weak self] in
-          guard let self, self.isPlaying, !self.isLoading else { return 0 }
+          guard let self, !self.isLoading, self.isPlaying else { return 0 }
           return self.speed.value
         },
         onSeek: { [weak self] time in
@@ -1401,6 +1405,12 @@ extension BookPlayerModel {
           let timeListened = Date().timeIntervalSince(lastTime)
           sessionManager.current?.pendingListeningTime += timeListened
           lastPlaybackAt = Date()
+        }
+
+        if mediaProgress.isFinished, mediaProgress.remaining > 60 {
+          mediaProgress.isFinished = false
+          mediaProgress.finishedAt = nil
+          hasRecordedCompletion = false
         }
 
         mediaProgress.lastPlayedAt = Date()
