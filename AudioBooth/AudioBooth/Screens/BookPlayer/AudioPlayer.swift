@@ -40,7 +40,7 @@ final class AudioPlayer {
   private var timeObserver: Any?
   private var cancellables = Set<AnyCancellable>()
   private var itemObservers = Set<AnyCancellable>()
-  private var wantsPlayback = false
+  private(set) var wantsPlayback = false
   private var decodeRetryCount = 0
   private var decodeRetryTime: TimeInterval?
   private var pendingSeekTarget: TimeInterval?
@@ -459,6 +459,7 @@ private extension AudioPlayer {
     NotificationCenter.default.publisher(for: AVPlayerItem.playbackStalledNotification, object: item)
       .sink { [weak self] _ in
         AppLogger.player.warning("Playback stalled")
+        self?.player.pause()
         self?.events.send(.stalled)
       }
       .store(in: &itemObservers)
@@ -469,6 +470,7 @@ private extension AudioPlayer {
         let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
         AppLogger.player.error("Failed to play to end: \(error?.localizedDescription ?? "Unknown")")
         guard !self.recoverFromDecodeFailure(error) else { return }
+        self.player.pause()
         self.events.send(.stalled)
       }
       .store(in: &itemObservers)
