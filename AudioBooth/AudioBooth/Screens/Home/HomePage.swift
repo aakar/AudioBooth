@@ -32,6 +32,7 @@ struct HomePage: View {
   }
 
   @StateObject var model: Model
+  @State private var path = NavigationPath()
   @State private var showingSettings = false
   @State private var showingServerList = false
   @State private var showingServerDetails = false
@@ -39,15 +40,28 @@ struct HomePage: View {
   @State private var didEvaluateStartupPresentation = false
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       content
         .navigationDestinations()
+    }
+    .onChange(of: deepLinkManager.pendingDestination, initial: true) { _, destination in
+      guard let destination else { return }
+      deepLinkManager.pendingDestination = nil
+      showingSettings = false
+      showingServerList = false
+      showingServerDetails = false
+      model.reauthenticationModel = nil
+      path = NavigationPath([destination])
     }
   }
 
   var content: some View {
     ScrollView {
       VStack(spacing: 24) {
+        if authentication.server?.status == .authenticationError {
+          reauthenticationCard
+        }
+
         if let error = model.error {
           Text(error)
             .font(.subheadline)
@@ -147,10 +161,27 @@ struct HomePage: View {
       }
       .displaySheetScaled()
     }
+    .sheet(item: $model.reauthenticationModel) { reauthenticationModel in
+      NavigationStack {
+        AuthenticationPage(model: reauthenticationModel)
+          .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+              Button {
+                model.reauthenticationModel = nil
+              } label: {
+                Label("Close", systemImage: "xmark")
+              }
+              .tint(.primary)
+            }
+          }
+      }
+      .displaySheetScaled()
+    }
     .onChange(of: deepLinkManager.isImportingConnection) { _, isImporting in
       if isImporting {
         showingOnboarding = false
         showingServerList = false
+        model.reauthenticationModel = nil
       }
     }
     .onAppear {
@@ -168,6 +199,7 @@ struct HomePage: View {
       showingServerList = false
       showingServerDetails = false
       showingOnboarding = false
+      model.reauthenticationModel = nil
       model.onReset(new != nil)
     }
     .onChange(of: preferences.homeSections) { _, _ in
@@ -183,6 +215,40 @@ struct HomePage: View {
 
   private func spokenMinutes(_ seconds: TimeInterval) -> String {
     Duration.seconds(seconds).formatted(.units(allowed: [.minutes], width: .wide))
+  }
+
+  private var reauthenticationCard: some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: "exclamationmark.triangle.fill")
+        .font(.title3)
+        .foregroundStyle(.orange)
+        .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Authentication Required")
+            .font(.headline)
+
+          Text("You have been logged out. Log in again to keep streaming and syncing your progress.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+
+        Button("Re-authenticate", action: model.onReauthenticateTapped)
+          .buttonStyle(.borderedProminent)
+      }
+    }
+    .padding()
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(theme.colors.background.card)
+    .clipShape(.rect(cornerRadius: 8))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8)
+        .stroke(.secondary.opacity(0.3), lineWidth: 2)
+    }
+    .padding(.horizontal)
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 
   private var emptyState: some View {
@@ -514,12 +580,14 @@ extension HomePage {
     var sections: [Section]
     var dailyGoal: (current: Double, goal: Int)?
     var availableLibraries: [LibraryItem]
+    var reauthenticationModel: AuthenticationView.Model?
 
     func onAppear() {}
     func refresh() async {}
     func onReset(_ shouldRefresh: Bool) {}
     func onPreferencesChanged() {}
     func onLibrarySelected(_ id: String) {}
+    func onReauthenticateTapped() {}
 
     init(
       isLoading: Bool = false,

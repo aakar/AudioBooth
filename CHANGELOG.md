@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Logged out card - When your server sign-in expires, a card at the top of Home now tells you and lets you log back in (thanks @spawvn)
+- Book details link - Opening `audiobooth://details/<itemID>` now shows a book's details page, so you can link to your books from a web page or a shortcut
+
+### Changed
+
+### Fixed
+- Sleep timer fade out - Fixed the Audio Fade Out setting being hidden when Auto Sleep is off (thanks @dangitall)
+- Cover loading - Covers that fail to load because of a connection or server error are now retried (thanks @dangitall)
+- Downloaded covers - Downloaded books now show their saved cover, even when the server's cover can't be loaded
+- WAV, AIFF and CAF streaming - Fixed playback failing to start for these formats (thanks @dangitall)
+
+## [1.15.0]
+
+### Added
 - Server routes - Replaces Alternative URL with a list of server addresses, and AudioBooth automatically switches to the first one that responds, so it uses your local network at home and your remote address when away
 - Synced transcripts - When a book or episode has a `.vtt` or `.srt` file on your server, a new button on the cover shows its transcript in sync with playback, and you can tap a line to jump to it
 - Chromecast support - Cast playback to Chromecast devices from the player, after turning on the Chromecast Button option in Player settings (thanks @damsonaldson)
