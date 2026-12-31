@@ -229,6 +229,10 @@ final class BookPlayerModel: BookPlayer.Model {
     if sessionManager.current == nil {
       AppLogger.player.warning("Session was closed, recreating and reloading player")
 
+      if hasSeekedSincePlayback {
+        pendingSeekTime = mediaProgress.currentTime
+      }
+
       pendingPlay = true
       Task {
         do {
@@ -246,6 +250,7 @@ final class BookPlayerModel: BookPlayer.Model {
           AppLogger.player.error("Failed to recreate session: \(error)")
           isLoading = false
           pendingPlay = false
+          pendingSeekTime = nil
           guard playerManager.current === self else { return }
           Toast(error: "Couldn't reconnect. Please try again.").show()
         }
@@ -626,6 +631,7 @@ extension BookPlayerModel {
       return
     }
 
+    let fromTime = mediaProgress.currentTime
     positionedAt = Date()
     moveProgress(to: time)
 
@@ -634,7 +640,7 @@ extension BookPlayerModel {
     if player.isPlaying, let model = self.playbackProgress as? PlaybackProgressViewModel {
       model.updateProgress()
     }
-    PlaybackHistory.record(itemID: id, action: .seek, position: time)
+    PlaybackHistory.record(itemID: id, action: .seek, position: time, from: fromTime)
   }
 
   func moveProgress(to time: TimeInterval) {
@@ -665,6 +671,13 @@ extension BookPlayerModel {
 extension BookPlayerModel {
   private var isCasting: Bool { CastPlaybackController.isConnected }
 
+  private var hasSeekedSincePlayback: Bool {
+    let moves: [PlaybackHistory.ActionType] = [.play, .pause, .seek, .chapter, .sync]
+    let history = (try? PlaybackHistory.fetch(itemID: id)) ?? []
+    let lastMove = history.first { moves.contains($0.action) }?.action
+    return lastMove == .seek || lastMove == .chapter
+  }
+
   private func setupSession(forceTranscode: Bool) async throws {
     item = try await sessionManager.ensureSession(
       itemID: podcastID ?? id,
@@ -677,6 +690,8 @@ extension BookPlayerModel {
 
     if let pendingSeekTime {
       moveProgress(to: pendingSeekTime)
+      mediaProgress.lastUpdate = Date()
+      positionedAt = Date()
       self.pendingSeekTime = nil
       AppLogger.player.info("Using pending seek time: \(pendingSeekTime)s")
     }

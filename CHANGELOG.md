@@ -8,8 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Undo a seek - Playback history now shows where you were before a seek or chapter change, and lets you go back to it
 - Logged out card - When your server sign-in expires, a card at the top of Home now tells you and lets you log back in (thanks @spawvn)
 - Book details link - Opening `audiobooth://details/<itemID>` now shows a book's details page, so you can link to your books from a web page or a shortcut
+- Play podcast episode shortcut - A new Shortcuts action plays a specific podcast episode from its ID, with an optional start time
 
 ### Changed
 
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover loading - Covers that fail to load because of a connection or server error are now retried (thanks @dangitall)
 - Downloaded covers - Downloaded books now show their saved cover, even when the server's cover can't be loaded
 - WAV, AIFF and CAF streaming - Fixed playback failing to start for these formats (thanks @dangitall)
+- Seeking after a long pause - Fixed playback jumping back to the old position when you seek backward after a long pause and press play
 
 ## [1.15.0]
 
