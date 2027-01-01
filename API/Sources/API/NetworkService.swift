@@ -25,6 +25,8 @@ public enum NetworkError: LocalizedError {
         return "Access forbidden. Please check your credentials."
       case 404:
         return "Server not found. Please check the server URL and try again."
+      case 405:
+        return "The server rejected the request. If it uses HTTPS, change the address to https:// and try again."
       case 500...599:
         return "Server error. Please try again later or contact your server administrator."
       default:
@@ -33,11 +35,29 @@ public enum NetworkError: LocalizedError {
     case .invalidResponse:
       return "Invalid server response"
     case .decodingError(let error):
-      return "Failed to decode server response: \(error.localizedDescription)"
+      let message = "Failed to decode server response: \(error.localizedDescription)"
+      guard let path = (error as? DecodingError)?.fieldPath else { return message }
+      return "\(message) (\(path))"
     case .localNetworkPermission:
       return
         "The internet connection appears to be offline. If connecting to a local address, check that Local Network access is enabled in Settings → Privacy & Security → Local Network."
     }
+  }
+}
+
+private extension DecodingError {
+  var fieldPath: String? {
+    let codingPath: [any CodingKey]
+    switch self {
+    case .keyNotFound(let key, let context):
+      codingPath = context.codingPath + [key]
+    case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+      codingPath = context.codingPath
+    @unknown default:
+      return nil
+    }
+    guard !codingPath.isEmpty else { return nil }
+    return codingPath.map(\.stringValue).joined(separator: ".")
   }
 }
 

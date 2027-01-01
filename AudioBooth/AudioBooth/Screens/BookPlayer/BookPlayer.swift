@@ -72,6 +72,7 @@ struct BookPlayer: View {
       }
       .animation(.easeInOut, value: model.isLocked)
       .animation(.easeInOut, value: model.positionSyncMessage)
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       .orientationLock(supportedOrientations)
       .task(id: model.id) { model.onAppear() }
       .toolbar {
@@ -374,16 +375,22 @@ struct BookPlayer: View {
   }
 
   private var artworkPane: some View {
-    Group {
+    ZStack {
       if let transcript, transcript.isShown {
         TranscriptView(model: transcript)
       } else {
         Artwork(model: model, namespace: matchedCoverNamespace)
       }
     }
+    .frame(maxWidth: .infinity)
     .overlay(alignment: .bottomTrailing) {
       if let transcript, !model.isLocked {
         TranscriptToggle(model: transcript)
+      }
+    }
+    .overlay(alignment: .top) {
+      if transcript?.isShown != true {
+        ArtworkBadges(model: model)
       }
     }
   }

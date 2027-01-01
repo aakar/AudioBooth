@@ -48,17 +48,22 @@ extension User {
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       self.id = try container.decode(String.self, forKey: .id)
-      self.libraryItemId = try container.decode(String.self, forKey: .libraryItemId)
-      self.episodeId = try container.decodeIfPresent(String.self, forKey: .episodeId)
+      let episodeId = try container.decodeIfPresent(String.self, forKey: .episodeId)
+      self.episodeId = episodeId
+      self.libraryItemId =
+        try container.decodeIfPresent(String.self, forKey: .libraryItemId)
+        ?? episodeId
+        ?? container.decode(String.self, forKey: .libraryItemId)
       self.duration = try container.decodeIfPresent(Double.self, forKey: .duration)
       self.progress = try container.decode(Double.self, forKey: .progress)
       self.ebookProgress = try container.decodeIfPresent(Double.self, forKey: .ebookProgress)
       self.ebookLocation = try? container.decodeIfPresent(String.self, forKey: .ebookLocation)
       self.isFinished = try container.decode(Bool.self, forKey: .isFinished)
-      self.startedAt = try container.decode(Int64.self, forKey: .startedAt)
       self.finishedAt = try container.decodeIfPresent(Int64.self, forKey: .finishedAt)
-      self.currentTime = try container.decode(Double.self, forKey: .currentTime)
-      self.lastUpdate = try container.decode(Int64.self, forKey: .lastUpdate)
+      self.currentTime = try container.decodeIfPresent(Double.self, forKey: .currentTime) ?? 0
+      let lastUpdate = try container.decode(Int64.self, forKey: .lastUpdate)
+      self.lastUpdate = lastUpdate
+      self.startedAt = try container.decodeIfPresent(Int64.self, forKey: .startedAt) ?? lastUpdate
     }
   }
 
@@ -84,8 +89,8 @@ extension User {
   }
 
   public struct Permissions: Codable, Sendable {
-    public let update: Bool
-    public let delete: Bool
-    public let download: Bool
+    public let update: Bool?
+    public let delete: Bool?
+    public let download: Bool?
   }
 }

@@ -12,8 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Logged out card - When your server sign-in expires, a card at the top of Home now tells you and lets you log back in (thanks @spawvn)
 - Book details link - Opening `audiobooth://details/<itemID>` now shows a book's details page, so you can link to your books from a web page or a shortcut
 - Play podcast episode shortcut - A new Shortcuts action plays a specific podcast episode from its ID, with an optional start time
+- Continue Listening widget - A new medium widget shows your last three books side by side, each with its own play button
+- Library totals - The Stats page now shows your library's book count and total length, and series show their length on the Series tab (thanks @itsmeduncan)
 
 ### Changed
+- Sleep timer fade out - When the timer ends, your book now goes back to where the fade started, so you don't miss anything
 
 ### Fixed
 - Sleep timer fade out - Fixed the Audio Fade Out setting being hidden when Auto Sleep is off (thanks @dangitall)
@@ -21,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Downloaded covers - Downloaded books now show their saved cover, even when the server's cover can't be loaded
 - WAV, AIFF and CAF streaming - Fixed playback failing to start for these formats (thanks @dangitall)
 - Seeking after a long pause - Fixed playback jumping back to the old position when you seek backward after a long pause and press play
+- Player progress and timer - Moved to the edges of the page, so the progress no longer overlaps portrait covers on iPad
+- Progress sync - Pull to refresh on Home now also sends unsynced listening, and reading an ebook no longer hides newer listening from another device
+- Synced transcripts - Fixed the current line moving around, freezing while you scroll, and skipping ahead when you tap the bottom of the screen
+- Player text size - The largest accessibility text sizes no longer break the player layout
+- Server login - Fixed login failing when a server sends progress without a start date, and made the error clearer when a server needs an `https://` address
+- Downloads tab on iPad - Fixed the Downloaded and Downloading buttons changing size when you switch between them
 
 ## [1.15.0]
 
